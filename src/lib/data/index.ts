@@ -1,15 +1,6 @@
-import { isSupabaseConfigured } from '../supabase'
-import { LocalDataService } from './local'
-import { SupabaseDataService } from './supabase'
+import { ApiDataService } from './api'
 import type { DataService } from './types'
-
-let service: DataService | null = null
-
-export function getData(): DataService {
-  if (!service) {
-    service = isSupabaseConfigured ? new SupabaseDataService() : new LocalDataService()
-  }
-  return service
-}
-
+let service: ApiDataService | null = null
+export function getData(): DataService { if (!service) service = new ApiDataService(); return service }
+export function getApi(): ApiDataService { if (!service) service = new ApiDataService(); return service }
 export type { DataService } from './types'

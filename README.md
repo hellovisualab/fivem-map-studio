@@ -102,6 +102,8 @@ Open <http://localhost:5173>. Without Supabase credentials the app runs in **loc
 
 Auth uses Supabase email/password; enable it in *Authentication → Providers*. Disable "Confirm email" while developing if you want instant sign-in.
 
+<!-- Auth, proyectos y datos de usuario usan la API PHP + MariaDB del VPS (public/api/*.php) -->
+
 ## Scripts
 
 | Command | Description |

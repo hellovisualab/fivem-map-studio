@@ -17,7 +17,7 @@ export function Navbar() {
         <nav className="flex items-center gap-2">
           {local && (
             <span className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-ink-400 sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Local mode
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Server DB
             </span>
           )}
           {user ? (

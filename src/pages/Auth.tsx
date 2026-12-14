@@ -127,7 +127,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         </p>
         {local && (
           <p className="border-ink-700 bg-ink-900/60 text-ink-500 mt-4 rounded-lg border px-3 py-2 text-center text-[11px]">
-            Running in local mode: accounts and projects are stored in this browser. Configure Supabase to sync across devices.
+            Accounts and projects are stored on the server database and sync across devices.
           </p>
         )}
       </motion.div>
