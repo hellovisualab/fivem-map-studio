@@ -66,7 +66,8 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
         },
       )
       downloadBlob(blob, `${slugify(resourceName)}.zip`)
-      await recordExport()
+      // The file is already downloaded: a counter that fails must not read as a failed export.
+      await recordExport().catch((e: Error) => toast.info('Export not counted', e.message))
       if (user) {
         await getData().addHistory({
           id: uid(),

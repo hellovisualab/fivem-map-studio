@@ -832,9 +832,13 @@ function ElementSettings({ el }: { el: MapElement }) {
                 variant="secondary"
                 size="sm"
                 className="w-full"
-                onClick={() => {
-                  const ratio = el.width / el.height
-                  set({ height: el.width / ratio } as Partial<MapElement>)
+                onClick={async () => {
+                  try {
+                    const img = await loadImage(el.src)
+                    set({ height: (el.width * img.naturalHeight) / img.naturalWidth } as Partial<MapElement>)
+                  } catch (err) {
+                    toast.error('Could not read the image', (err as Error).message)
+                  }
                 }}
               >
                 Reset proportions

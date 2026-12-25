@@ -3,12 +3,11 @@ import { LayoutDashboard, LogOut, Sparkles, Wrench } from 'lucide-react'
 import { Logo } from '@/components/ui/Logo'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/store/useAuth'
-import { getData } from '@/lib/data'
 
 export function Navbar() {
   const { user, signOut } = useAuth()
   const navigate = useNavigate()
-  const local = getData().mode === 'local'
+  const local = useAuth((s) => s.dataMode === 'local')
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/60 backdrop-blur-xl">
@@ -16,8 +15,11 @@ export function Navbar() {
         <Logo to="/tools" />
         <nav className="flex items-center gap-2">
           {local && (
-            <span className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-ink-400 sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Server DB
+            <span
+              title="Accounts and projects are stored in this browser"
+              className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-ink-400 sm:inline-flex"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Local mode
             </span>
           )}
           {user ? (

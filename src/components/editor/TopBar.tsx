@@ -52,6 +52,8 @@ export function TopBar({ onExport, onImport, docSize }: { onExport: () => void; 
       <button
         onClick={async () => {
           await save()
+          const failed = useEditor.getState().saveState === 'error'
+          if (failed && !window.confirm('Your last changes could not be saved. Leave anyway?')) return
           navigate('/dashboard')
         }}
         className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-ink-300 transition hover:bg-ink-800 hover:text-ink-100"

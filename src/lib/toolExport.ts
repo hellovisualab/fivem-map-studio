@@ -18,8 +18,12 @@ export function canExportTool(): boolean {
 
 /** Counts a finished tool export toward the daily quota. */
 export async function recordToolExport(toolLabel: string) {
-  await useAuth.getState().recordExport()
-  toast.success('Exported', `${toolLabel} counted toward your daily quota.`)
+  try {
+    await useAuth.getState().recordExport()
+    toast.success('Exported', `${toolLabel} counted toward your daily quota.`)
+  } catch (e) {
+    toast.info('Export not counted', (e as Error).message)
+  }
 }
 
 /** Guards tool exports behind auth + daily free quota. Returns false if blocked. */

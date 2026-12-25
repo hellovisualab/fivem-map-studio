@@ -133,6 +133,10 @@ export class SupabaseDataService implements DataService {
     return rowToProfile(data as ProfileRow)
   }
 
+  recordExport(user: UserProfile) {
+    return this.updateProfile(user.id, { exportsToday: user.exportsToday + 1, lastExportDate: todayKey() })
+  }
+
   async listProjects(ownerId: string): Promise<ProjectSummary[]> {
     const { data, error } = await this.sb
       .from('projects')

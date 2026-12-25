@@ -17,6 +17,7 @@ import { ExportDialog } from '@/components/editor/ExportDialog'
 import { ImportDialog } from '@/components/editor/ImportDialog'
 import { ShortcutsDialog } from '@/components/editor/ShortcutsDialog'
 import { useShortcuts } from '@/hooks/useShortcuts'
+import type { Project } from '@/types'
 
 export function EditorPage() {
   const { id } = useParams()
@@ -36,18 +37,22 @@ export function EditorPage() {
     let alive = true
     ;(async () => {
       if (!id) return
-      const p = await getData().getProject(id)
+      let p: Project | null = null
+      let reason: string | undefined
+      try {
+        p = await getData().getProject(id)
+      } catch (e) {
+        reason = (e as Error).message
+      }
       if (!alive) return
       if (!p) {
-        toast.error('Project not found')
+        toast.error(reason ? 'Could not open the project' : 'Project not found', reason)
         navigate('/dashboard', { replace: true })
         return
       }
       const store = useEditor.getState()
       store.loadProject(p)
-      store.setThumbnailProvider(async () => {
-        const d = useEditor.getState().doc
-        if (!d) return undefined
+      store.setThumbnailProvider(async (d) => {
         const c = await renderDocument(d, { maxWidth: 360 })
         return c.toDataURL('image/jpeg', 0.7)
       })
@@ -56,7 +61,7 @@ export function EditorPage() {
     return () => {
       alive = false
       const s = useEditor.getState()
-      if (s.saveState === 'unsaved') void s.save()
+      if (s.saveState === 'unsaved' || s.saveState === 'error') void s.save()
       s.unload()
     }
   }, [id, navigate])
