@@ -11,7 +11,7 @@ import { useAuth } from '@/store/useAuth'
 import { getData } from '@/lib/data'
 import { PLANS, PRESETS } from '@/lib/constants'
 import { formatBytes, formatRelative, uid } from '@/lib/utils'
-import type { HistoryEntry, ProjectSummary } from '@/types'
+import type { HistoryEntry, PlanId, ProjectSummary } from '@/types'
 
 const actionLabel: Record<HistoryEntry['action'], string> = {
   created: 'Created',
@@ -22,6 +22,12 @@ const actionLabel: Record<HistoryEntry['action'], string> = {
   duplicated: 'Duplicated',
 }
 
+async function syncStorage(projects: ProjectSummary[]) {
+  const used = projects.reduce((sum, x) => sum + x.sizeBytes, 0)
+  const { user, updateProfile } = useAuth.getState()
+  if (user && used !== user.storageUsed) await updateProfile({ storageUsed: used })
+}
+
 export function Dashboard() {
   const { user, setPlan, exportsRemaining } = useAuth()
   const navigate = useNavigate()
@@ -30,16 +36,23 @@ export function Dashboard() {
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<ProjectSummary | null>(null)
   const [upgradeOpen, setUpgradeOpen] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const userId = user?.id
   const load = useCallback(async () => {
     if (!userId) return
     const data = getData()
-    const [p, h] = await Promise.all([data.listProjects(userId), data.listHistory(userId)])
-    setProjects(p)
-    setHistory(h)
-    const used = p.reduce((sum, x) => sum + x.sizeBytes, 0)
-    if (used !== useAuth.getState().user?.storageUsed) void useAuth.getState().updateProfile({ storageUsed: used })
+    try {
+      const [p, h] = await Promise.all([data.listProjects(userId), data.listHistory(userId)])
+      setLoadError(null)
+      setProjects(p)
+      setHistory(h)
+      // The server counts storage itself; elsewhere it is the sum of the projects.
+      if (data.mode === 'api') await useAuth.getState().refresh()
+      else await syncStorage(p)
+    } catch (e) {
+      setLoadError((e as Error).message)
+    }
   }, [userId])
 
   useEffect(() => {
@@ -50,33 +63,52 @@ export function Dashboard() {
 
   const duplicate = async (p: ProjectSummary) => {
     if (!user) return
-    const data = getData()
-    const full = await data.getProject(p.id)
-    if (!full) return
-    const now = new Date().toISOString()
-    const copy = { ...full, id: uid(12), name: `${full.name} copy`, createdAt: now, updatedAt: now }
-    await data.createProject(copy)
-    await data.addHistory({ id: uid(), projectId: copy.id, projectName: copy.name, action: 'duplicated', at: now, ownerId: user.id } as HistoryEntry)
-    toast.success('Project duplicated')
     setMenuFor(null)
+    try {
+      const data = getData()
+      const full = await data.getProject(p.id)
+      if (!full) throw new Error('Project not found')
+      const now = new Date().toISOString()
+      const copy = { ...full, id: uid(12), name: `${full.name} copy`, createdAt: now, updatedAt: now }
+      await data.createProject(copy)
+      await data.addHistory({ id: uid(), projectId: copy.id, projectName: copy.name, action: 'duplicated', at: now, ownerId: user.id } as HistoryEntry)
+      toast.success('Project duplicated')
+    } catch (e) {
+      toast.error('Could not duplicate the project', (e as Error).message)
+    }
     void load()
   }
 
   const remove = async () => {
     if (!user || !confirmDelete) return
-    const data = getData()
-    await data.deleteProject(confirmDelete.id)
-    await data.addHistory({
-      id: uid(),
-      projectId: confirmDelete.id,
-      projectName: confirmDelete.name,
-      action: 'deleted',
-      at: new Date().toISOString(),
-      ownerId: user.id,
-    } as HistoryEntry)
+    try {
+      const data = getData()
+      await data.deleteProject(confirmDelete.id)
+      await data.addHistory({
+        id: uid(),
+        projectId: confirmDelete.id,
+        projectName: confirmDelete.name,
+        action: 'deleted',
+        at: new Date().toISOString(),
+        ownerId: user.id,
+      } as HistoryEntry)
+      toast.success('Project deleted')
+    } catch (e) {
+      toast.error('Could not delete the project', (e as Error).message)
+    }
     setConfirmDelete(null)
-    toast.success('Project deleted')
     void load()
+  }
+
+  const changePlan = async (plan: PlanId) => {
+    try {
+      await setPlan(plan)
+      if (plan === 'supporter') toast.success('Welcome, Supporter!', 'Unlimited exports unlocked.')
+      else toast.info('Switched to Free plan')
+    } catch (e) {
+      toast.error('Could not change your plan', (e as Error).message)
+    }
+    setUpgradeOpen(false)
   }
 
   if (!user) return null
@@ -116,7 +148,15 @@ export function Dashboard() {
                 {projects && <span className="text-ink-500 text-xs">{projects.length} total</span>}
               </div>
 
-              {projects === null ? (
+              {projects === null && loadError ? (
+                <div className="panel flex flex-col items-center px-6 py-14 text-center">
+                  <h3 className="font-semibold">Your projects could not be loaded</h3>
+                  <p className="text-ink-400 mt-1 max-w-sm text-sm">{loadError}</p>
+                  <Button className="mt-5" variant="outline" onClick={() => void load()}>
+                    Try again
+                  </Button>
+                </div>
+              ) : projects === null ? (
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {[0, 1, 2].map((i) => (
                     <div key={i} className="shimmer h-56 rounded-2xl" />
@@ -245,10 +285,7 @@ export function Dashboard() {
                   <Button
                     variant="outline"
                     className="mt-5 w-full"
-                    onClick={async () => {
-                      await setPlan('free')
-                      toast.info('Switched to Free plan')
-                    }}
+                    onClick={() => void changePlan('free')}
                   >
                     Manage subscription
                   </Button>
@@ -316,14 +353,7 @@ export function Dashboard() {
           <p className="border-ink-700 bg-ink-900/60 text-ink-400 mt-4 rounded-lg border px-3 py-2 text-xs">
             Payments are not wired up in this build. Activating the plan below simulates a successful checkout so you can test the full flow.
           </p>
-          <Button
-            className="mt-4 w-full"
-            onClick={async () => {
-              await setPlan('supporter')
-              setUpgradeOpen(false)
-              toast.success('Welcome, Supporter!', 'Unlimited exports unlocked.')
-            }}
-          >
+          <Button className="mt-4 w-full" onClick={() => void changePlan('supporter')}>
             Activate Supporter · {PLANS.supporter.price}
           </Button>
         </Modal>

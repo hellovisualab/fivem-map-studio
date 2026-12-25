@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { toast } from '@/components/ui/Toast'
 import { useEditor } from '@/store/useEditor'
 import { importMinimapFiles } from '@/lib/importer'
+import { readProjectFile } from '@/lib/projectFile'
 import { canvasApi } from '@/lib/canvasApi'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +23,9 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
       if (mode === 'image') {
         await canvasApi.addImageFiles(files)
       } else {
+        if (await readProjectFile(files)) {
+          throw new Error('That is an exported project. Open it from Dashboard → Import minimap to keep editing it.')
+        }
         const res = await importMinimapFiles(files)
         useEditor.getState().commit((d) => {
           d.baseMap = { ...d.baseMap, preset: 'custom', src: res.src, width: res.width, height: res.height }
@@ -73,7 +77,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
         {busy ? <Loader2 className="h-7 w-7 animate-spin text-brand-400" /> : <Upload className="h-7 w-7 text-ink-400" />}
         <p className="mt-3 text-sm font-semibold">Drop your minimap files here</p>
         <p className="mt-1 text-xs text-ink-400">
-          {mode === 'base' ? '.png / .jpg / .webp / .dds frames · split tiles · .zip folders' : 'PNG, JPG or WebP images'}
+          {mode === 'base' ? '.png / .jpg / .webp / .dds / .ytd · split tiles · .zip folders' : 'PNG, JPG or WebP images'}
         </p>
         {mode === 'base' && (
           <p className="mt-3 text-[11px] text-ink-500">

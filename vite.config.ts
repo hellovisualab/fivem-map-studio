@@ -1,10 +1,11 @@
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { fileURLToPath, URL } from 'node:url'
 
-export default defineConfig({
-  base: '/fivem-map-studio/',
+export default defineConfig(({ mode }) => ({
+  // Folder the app is served from; `/` when it has its own domain.
+  base: loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_').VITE_BASE_PATH || '/fivem-map-studio/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -20,4 +21,4 @@ export default defineConfig({
     host: true,
     port: 5173,
   },
-})
+}))

@@ -71,7 +71,7 @@ export class LocalDataService implements DataService {
   async signUp({ email, password, displayName }: Credentials & { displayName: string }) {
     const users = await idb.getAll<StoredUser>('users')
     if (users.some((x) => x.email.toLowerCase() === email.toLowerCase())) throw new Error('An account with that email already exists.')
-    if (password.length < 6) throw new Error('Password must be at least 6 characters.')
+    if (password.length < 8) throw new Error('Password must be at least 8 characters.')
     const user: StoredUser = {
       id: uid(12),
       email,
@@ -103,6 +103,10 @@ export class LocalDataService implements DataService {
     const profile = stripUser(next)
     this.emit(profile)
     return profile
+  }
+
+  recordExport(user: UserProfile) {
+    return this.updateProfile(user.id, { exportsToday: user.exportsToday + 1, lastExportDate: todayKey() })
   }
 
   async listProjects(ownerId: string) {

@@ -1,6 +1,8 @@
 import JSZip from 'jszip'
 import { detectOrientation, layoutTiles, parseTileIndex } from '../../scripts/lib/tiles.mjs'
 import { ddsToCanvas, isDds } from './dds'
+import { readYtd } from './gta/ytd'
+import { textureToCanvas } from './gta/ytdImage'
 import { loadImage, readFileAsDataURL } from './utils'
 
 export interface ImportResult {
@@ -55,6 +57,18 @@ async function pushDds(frames: NamedFrame[], warnings: string[], name: string, b
   }
 }
 
+/** Every texture of a .ytd, or only the minimap tiles when it has some. */
+async function pushYtd(frames: NamedFrame[], warnings: string[], name: string, blob: Blob) {
+  try {
+    const textures = readYtd(new Uint8Array(await blob.arrayBuffer()))
+    const tiles = textures.filter((t) => /^minimap_sea/i.test(t.name))
+    // Named like the .dds files OpenIV would export, so tiles are placed by the same rules.
+    for (const t of tiles.length ? tiles : textures) frames.push({ name: `${t.name}.dds`, img: textureToCanvas(t, MAX_DDS_TILE_SIDE) })
+  } catch (e) {
+    warnings.push(`${name}: ${(e as Error).message}`)
+  }
+}
+
 async function collect(files: File[]): Promise<{ images: NamedBlob[]; frames: NamedFrame[]; warnings: string[] }> {
   const images: NamedBlob[] = []
   const frames: NamedFrame[] = []
@@ -73,7 +87,7 @@ async function collect(files: File[]): Promise<{ images: NamedBlob[]; frames: Na
           const type = base.toLowerCase().endsWith('.png') ? 'image/png' : base.toLowerCase().endsWith('.webp') ? 'image/webp' : 'image/jpeg'
           images.push({ name: base, blob: new Blob([blob], { type }) })
         } else if (/\.ytd$/i.test(base)) {
-          warnings.push(`${base}: .ytd textures cannot be decoded in the browser. Export them to PNG with OpenIV or Codewalker first.`)
+          await pushYtd(frames, warnings, base, await entry.async('blob'))
         }
       }
     } else if (isDds(f.name)) {
@@ -81,7 +95,7 @@ async function collect(files: File[]): Promise<{ images: NamedBlob[]; frames: Na
     } else if (IMAGE_RE.test(f.name)) {
       images.push({ name: f.name, blob: f })
     } else if (/\.ytd$/i.test(f.name)) {
-      warnings.push(`${f.name}: .ytd textures cannot be decoded in the browser. Export them to PNG with OpenIV or Codewalker first.`)
+      await pushYtd(frames, warnings, f.name, f)
     } else {
       warnings.push(`${f.name}: unsupported file type, skipped.`)
     }
@@ -170,12 +184,12 @@ export function assembleImages(items: NamedFrame[]): AssembledMap {
 
 /**
  * Turns dropped files into a single base-map image. Handles single frames,
- * `name_X_Y.png` tile sets, DDS textures and ZIP archives containing any of them.
+ * `name_X_Y.png` tile sets, DDS textures, .ytd dictionaries and ZIP archives containing any of them.
  */
 export async function importMinimapFiles(files: File[]): Promise<ImportResult> {
   const { images, frames, warnings } = await collect(files)
   if (!images.length && !frames.length) {
-    throw new Error(warnings[0] ?? 'No supported image files were found. Use PNG, JPG, WebP, DDS or a ZIP containing them.')
+    throw new Error(warnings[0] ?? 'No supported image files were found. Use PNG, JPG, WebP, DDS, YTD or a ZIP containing them.')
   }
 
   const loaded: NamedFrame[] = [

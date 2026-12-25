@@ -7,7 +7,6 @@ import { Logo } from '@/components/ui/Logo'
 import { MapBackdrop } from '@/components/landing/MapBackdrop'
 import { GlassBlobs } from '@/components/layout/GlassBlobs'
 import { useAuth } from '@/store/useAuth'
-import { getData } from '@/lib/data'
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { user, loading, signIn, signUp } = useAuth()
@@ -19,7 +18,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const local = getData().mode === 'local'
+  const dataMode = useAuth((s) => s.dataMode)
 
   if (!loading && user) return <Navigate to={from} replace />
 
@@ -84,7 +83,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
                 className="field pl-9"
                 type="password"
                 required
-                minLength={6}
+                minLength={mode === 'register' ? 8 : undefined}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -125,9 +124,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             </>
           )}
         </p>
-        {local && (
+        {dataMode && (
           <p className="border-ink-700 bg-ink-900/60 text-ink-500 mt-4 rounded-lg border px-3 py-2 text-center text-[11px]">
-            Accounts and projects are stored on the server database and sync across devices.
+            {dataMode === 'local'
+              ? 'Local mode: your account and projects are stored in this browser only.'
+              : 'Your account and projects are stored on the server and sync across devices.'}
           </p>
         )}
       </motion.div>

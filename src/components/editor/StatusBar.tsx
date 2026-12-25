@@ -4,7 +4,9 @@ import { canvasApi } from '@/lib/canvasApi'
 import { canvasToWorld } from '@/lib/geometry'
 import { isInCayo } from '@/lib/cayo'
 import { cn, round } from '@/lib/utils'
-import { getData } from '@/lib/data'
+import { useAuth } from '@/store/useAuth'
+
+const STORAGE_LABEL = { api: 'Server database', supabase: 'Supabase', local: 'Local storage' }
 
 export function StatusBar({ onHelp }: { onHelp: () => void }) {
   const pointer = useEditor((s) => s.pointer)
@@ -12,6 +14,7 @@ export function StatusBar({ onHelp }: { onHelp: () => void }) {
   const doc = useEditor((s) => s.doc)
   const selectedCount = useEditor((s) => s.selectedIds.length)
   const snap = useEditor((s) => s.snap)
+  const dataMode = useAuth((s) => s.dataMode)
   const { updateDocument, setSnap } = useEditor.getState()
   const world = pointer && doc ? canvasToWorld(pointer.x, pointer.y, doc) : null
   const onCayo = !!doc?.cayoPerico && !!world && isInCayo(world.x, world.y)
@@ -46,7 +49,7 @@ export function StatusBar({ onHelp }: { onHelp: () => void }) {
         {doc?.elements.length ?? 0} elements{selectedCount ? ` · ${selectedCount} selected` : ''}
       </span>
 
-      <span className="ml-auto hidden md:inline">{getData().mode === 'local' ? 'Local storage' : 'Supabase'}</span>
+      <span className="ml-auto hidden md:inline">{dataMode && STORAGE_LABEL[dataMode]}</span>
 
       <button
         onClick={() => doc && updateDocument({ grid: { ...doc.grid, enabled: !doc.grid.enabled } })}

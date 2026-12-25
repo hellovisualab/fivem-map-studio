@@ -42,7 +42,10 @@ export function useShortcuts(opts: { onExport: () => void; onHelp: () => void })
       // Ctrl+S must work even inside inputs.
       if (mod && key === 's') {
         e.preventDefault()
-        void s.save().then(() => toast.success('Project saved'))
+        void s.save().then(() => {
+          if (useEditor.getState().saveState === 'error') toast.error('Could not save the project', 'Check your connection and try again.')
+          else toast.success('Project saved')
+        })
         return
       }
       if (isEditable(e.target)) return

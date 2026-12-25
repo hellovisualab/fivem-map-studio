@@ -375,7 +375,7 @@ export interface PageFlags {
   size: number
 }
 
-function pageFlags(value: number): PageFlags {
+export function pageFlags(value: number): PageFlags {
   const shift = value & 0xf
   const baseSize = 0x200 << shift
   const counts = [

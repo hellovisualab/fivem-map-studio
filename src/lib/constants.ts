@@ -312,7 +312,7 @@ export const PALETTE = [
   '#06b6d4',
   '#3b82f6',
   '#8b5cf6',
-  '#ec4899',
+  '#d946ef',
   '#94a3b8',
 ]
 

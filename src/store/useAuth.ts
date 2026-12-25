@@ -1,17 +1,21 @@
 import { create } from 'zustand'
 import type { PlanId, UserProfile } from '@/types'
-import { getData } from '@/lib/data'
+import { getData, initData, type DataMode } from '@/lib/data'
 import { PLANS } from '@/lib/constants'
 import { todayKey } from '@/lib/utils'
 
 interface AuthState {
   user: UserProfile | null
   loading: boolean
+  /** Where accounts and projects are stored; null until it is known. */
+  dataMode: DataMode | null
   init: () => Promise<void>
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string, displayName: string) => Promise<void>
   signOut: () => Promise<void>
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>
+  /** Re-reads the profile (plan, counters, storage) from the data service. */
+  refresh: () => Promise<void>
   setPlan: (plan: PlanId) => Promise<void>
   exportsRemaining: () => number | null
   recordExport: () => Promise<void>
@@ -28,9 +32,11 @@ function normalizeDaily(u: UserProfile): UserProfile {
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
   loading: true,
+  dataMode: null,
 
   init: async () => {
-    const data = getData()
+    const data = await initData()
+    set({ dataMode: data.mode })
     try {
       const u = await data.getCurrentUser()
       set({ user: u ? normalizeDaily(u) : null, loading: false })
@@ -42,12 +48,12 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
 
   signIn: async (email, password) => {
-    const u = await getData().signIn({ email, password })
+    const u = await (await initData()).signIn({ email, password })
     set({ user: normalizeDaily(u) })
   },
 
   signUp: async (email, password, displayName) => {
-    const u = await getData().signUp({ email, password, displayName })
+    const u = await (await initData()).signUp({ email, password, displayName })
     set({ user: normalizeDaily(u) })
   },
 
@@ -61,6 +67,11 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (!user) return
     const next = await getData().updateProfile(user.id, patch)
     set({ user: next })
+  },
+
+  refresh: async () => {
+    const u = await getData().getCurrentUser()
+    if (u && get().user?.id === u.id) set({ user: normalizeDaily(u) })
   },
 
   setPlan: async (plan) => {
@@ -79,7 +90,6 @@ export const useAuth = create<AuthState>((set, get) => ({
   recordExport: async () => {
     const { user } = get()
     if (!user) return
-    const u = normalizeDaily(user)
-    await get().updateProfile({ exportsToday: u.exportsToday + 1, lastExportDate: todayKey() })
+    set({ user: await getData().recordExport(normalizeDaily(user)) })
   },
 }))

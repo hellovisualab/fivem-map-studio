@@ -8,17 +8,43 @@
 
 declare(strict_types=1);
 
+// Los avisos de PHP romperian el JSON: van al log del servidor, nunca a la respuesta.
+ini_set('display_errors', '0');
+
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store');
 
-// Base path de la app (subpath /fivem-map-studio). Cookie con Path correcto.
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[fms] ' . get_class($e) . ': ' . $e->getMessage() . ' @ ' . basename($e->getFile()) . ':' . $e->getLine());
+    // MariaDB rechaza filas mayores que max_allowed_packet (16 MB por defecto).
+    $tooLarge = $e instanceof PDOException && preg_match('/max_allowed_packet|server has gone away/i', $e->getMessage());
+    if (!headers_sent()) {
+        http_response_code($tooLarge ? 413 : 500);
+    }
+    echo json_encode($tooLarge
+        ? ['ok' => false, 'error' => 'This project is too large for the database (max_allowed_packet).', 'code' => 'too_large']
+        : ['ok' => false, 'error' => 'Server error. Please try again.', 'code' => 'server_error']);
+});
+
+// Folder the app is served from ('' at the root of a domain): the parent of api/.
 if (!defined('FMS_BASE_PATH')) {
-    define('FMS_BASE_PATH', '/fivem-map-studio');
+    $script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    define('FMS_BASE_PATH', rtrim((string) (fms_env('FMS_BASE_PATH') ?? dirname($script, 2)), '/.'));
 }
 
-function fms_fail(string $message, int $status = 400): void {
+/** Version del esquema; subirla cuando fms_migrate() cambie. */
+const FMS_SCHEMA_VERSION = '3';
+
+/** Exportaciones por dia de cada plan (null = sin limite). Igual que PLANS en src/lib/constants.ts. */
+const FMS_PLAN_EXPORTS = ['free' => 1, 'supporter' => null];
+
+const FMS_HISTORY_ACTIONS = ['created', 'exported', 'imported', 'renamed', 'deleted', 'duplicated'];
+
+/** `code` permite al cliente distinguir casos (p. ej. db_not_configured) sin leer el texto. */
+function fms_fail(string $message, int $status = 400, ?string $code = null): void {
     http_response_code($status);
-    echo json_encode(['ok' => false, 'error' => $message]);
+    echo json_encode(['ok' => false, 'error' => $message] + ($code !== null ? ['code' => $code] : []));
     exit;
 }
 
@@ -30,12 +56,35 @@ function fms_ok(array $data = [], int $status = 200): void {
 
 /** Cuerpo JSON de la peticion (o array vacio). */
 function fms_body(): array {
+    // PHP descarta el cuerpo cuando supera post_max_size; avisar en vez de fallar por "campo vacio".
+    $limit = fms_ini_bytes((string) ini_get('post_max_size'));
+    if ($limit > 0 && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > $limit) {
+        fms_fail('This project is too large for the server (post_max_size = ' . ini_get('post_max_size') . ').', 413, 'too_large');
+    }
     $raw = file_get_contents('php://input');
     if (!is_string($raw) || trim($raw) === '') {
         return $_POST ?: [];
     }
     $decoded = json_decode($raw, true);
     return is_array($decoded) ? $decoded : [];
+}
+
+/** "64M" -> bytes. */
+function fms_ini_bytes(string $value): int {
+    $value = trim($value);
+    $n = (int) $value;
+    return match (strtolower(substr($value, -1))) {
+        'g' => $n * 1073741824,
+        'm' => $n * 1048576,
+        'k' => $n * 1024,
+        default => $n,
+    };
+}
+
+/** "2026-12-13 23:02:14" (UTC) -> ISO 8601, lo que espera el cliente. */
+function fms_iso(?string $utc): string {
+    $t = $utc ? strtotime($utc . ' UTC') : false;
+    return gmdate('Y-m-d\TH:i:s\Z', $t === false ? time() : $t);
 }
 
 /** Lee una variable de entorno probando getenv y $_SERVER/$_ENV. */
@@ -176,7 +225,7 @@ function fms_db(): PDO {
 
     $creds = fms_db_credentials();
     if ($creds === null) {
-        fms_fail('Base de datos no configurada: faltan credenciales en el entorno', 500);
+        fms_fail('The database is not configured on this server.', 503, 'db_not_configured');
     }
     [$host, $port, $name, $user, $pass] = $creds;
 
@@ -192,14 +241,57 @@ function fms_db(): PDO {
             ]
         );
     } catch (PDOException $e) {
-        fms_fail('Error de conexion a la base de datos', 500);
+        error_log('[fms] db: ' . $e->getMessage());
+        fms_fail('Could not connect to the database.', 503, 'db_unreachable');
     }
 
-    fms_create_tables($pdo);
+    // Fechas siempre en UTC, sea cual sea la zona del servidor.
+    $pdo->exec("SET time_zone = '+00:00'");
+    fms_ensure_schema($pdo);
     return $pdo;
 }
 
+/** Crea o actualiza las tablas una sola vez por version del esquema. */
+function fms_ensure_schema(PDO $pdo): void {
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+    try {
+        $row = $pdo->query("SELECT v FROM fms_meta WHERE k = 'schema'")->fetch();
+        if (is_array($row) && $row['v'] === FMS_SCHEMA_VERSION) {
+            return;
+        }
+    } catch (PDOException $e) {
+        // Primera ejecucion: fms_meta aun no existe.
+    }
+    fms_create_tables($pdo);
+    fms_migrate($pdo);
+    $pdo->prepare("INSERT INTO fms_meta (k, v) VALUES ('schema', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)")->execute([FMS_SCHEMA_VERSION]);
+}
+
+/** Anade una columna si la tabla (de una version anterior) no la tiene. */
+function fms_add_column(PDO $pdo, string $table, string $column, string $definition): void {
+    $stmt = $pdo->prepare('SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+    $stmt->execute([$table, $column]);
+    if ($stmt->fetch() === false) {
+        $pdo->exec("ALTER TABLE `{$table}` ADD COLUMN `{$column}` {$definition}");
+    }
+}
+
+function fms_migrate(PDO $pdo): void {
+    fms_add_column($pdo, 'projects', 'thumbnail', 'MEDIUMTEXT NULL');
+    fms_add_column($pdo, 'projects', 'summary', 'TEXT NULL');
+    fms_add_column($pdo, 'profiles', 'display_name', 'VARCHAR(120) NULL');
+    fms_add_column($pdo, 'profiles', 'plan', "VARCHAR(20) NOT NULL DEFAULT 'free'");
+    fms_add_column($pdo, 'profiles', 'exports_today', 'INT NOT NULL DEFAULT 0');
+    fms_add_column($pdo, 'profiles', 'last_export_date', 'DATE NULL');
+    fms_add_column($pdo, 'profiles', 'storage_used', 'BIGINT NOT NULL DEFAULT 0');
+}
+
 function fms_create_tables(PDO $pdo): void {
+    $pdo->exec('CREATE TABLE IF NOT EXISTS fms_meta (k VARCHAR(60) PRIMARY KEY, v VARCHAR(190) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS users (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -242,6 +334,76 @@ function fms_create_tables(PDO $pdo): void {
             CONSTRAINT fk_userdata_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
     );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS profiles (
+            user_id INT PRIMARY KEY,
+            display_name VARCHAR(120) NULL,
+            plan VARCHAR(20) NOT NULL DEFAULT 'free',
+            exports_today INT NOT NULL DEFAULT 0,
+            last_export_date DATE NULL,
+            storage_used BIGINT NOT NULL DEFAULT 0,
+            CONSTRAINT fk_profiles_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+    $pdo->exec(
+        "CREATE TABLE IF NOT EXISTS history (
+            id VARCHAR(64) PRIMARY KEY,
+            owner_id INT NOT NULL,
+            project_id VARCHAR(64) NULL,
+            project_name VARCHAR(190) NOT NULL DEFAULT '',
+            action VARCHAR(20) NOT NULL,
+            at DATETIME NOT NULL,
+            detail VARCHAR(255) NULL,
+            INDEX idx_history_owner (owner_id, at),
+            CONSTRAINT fk_history_user FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+    );
+}
+
+/** Fila de profiles del usuario; se crea en el primer uso. storage_used cuenta los archivos subidos. */
+function fms_profile(PDO $pdo, array $user): array {
+    $userId = (int) $user['id'];
+    $pdo->prepare('INSERT IGNORE INTO profiles (user_id, display_name) VALUES (?, ?)')
+        ->execute([$userId, ($user['name'] ?? '') !== '' ? $user['name'] : strstr((string) $user['email'], '@', true)]);
+    $stmt = $pdo->prepare('SELECT * FROM profiles WHERE user_id = ?');
+    $stmt->execute([$userId]);
+    return (array) $stmt->fetch();
+}
+
+/** Perfil en el formato de UserProfile (src/types.ts). */
+function fms_profile_json(PDO $pdo, array $user): array {
+    $p = fms_profile($pdo, $user);
+    $stmt = $pdo->prepare('SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM projects WHERE user_id = ?');
+    $stmt->execute([(int) $user['id']]);
+    $today = gmdate('Y-m-d');
+    return [
+        'id' => (string) $user['id'],
+        'email' => (string) $user['email'],
+        'displayName' => (string) ($p['display_name'] ?: ($user['name'] ?? '') ?: 'Player'),
+        'plan' => $p['plan'] === 'supporter' ? 'supporter' : 'free',
+        'createdAt' => fms_iso($user['created_at'] ?? null),
+        'exportsToday' => $p['last_export_date'] === $today ? (int) $p['exports_today'] : 0,
+        'lastExportDate' => $today,
+        'storageUsed' => (int) $p['storage_used'] + (int) $stmt->fetch()['n'],
+    ];
+}
+
+function fms_log_history(PDO $pdo, int $userId, ?string $projectId, string $projectName, string $action, ?string $detail = null): void {
+    $pdo->prepare('INSERT INTO history (id, owner_id, project_id, project_name, action, at, detail) VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?)')
+        ->execute([
+            bin2hex(random_bytes(12)),
+            $userId,
+            $projectId !== null ? mb_substr($projectId, 0, 64) : null,
+            mb_substr($projectName, 0, 190),
+            $action,
+            $detail !== null ? mb_substr($detail, 0, 255) : null,
+        ]);
+}
+
+/** Carpeta de imagenes subidas: fuera de dist para que un deploy nuevo no las borre. */
+function fms_assets_dir(int $userId): string {
+    $root = fms_env('FMS_UPLOADS_DIR') ?? dirname(__DIR__, 2) . '/uploads';
+    return rtrim($root, '/\\') . '/assets/' . $userId;
 }
 
 /** Usuario actual por cookie fms_session (token aleatorio, sha256 en sessions) o null. */
@@ -260,7 +422,7 @@ function fms_current_user(): ?array {
     $hash = hash('sha256', $token);
     $pdo = fms_db();
     $stmt = $pdo->prepare(
-        'SELECT u.id, u.email, u.name, u.role
+        'SELECT u.id, u.email, u.name, u.role, u.created_at
          FROM sessions s JOIN users u ON u.id = s.user_id
          WHERE s.token_hash = ? AND s.expires_at > NOW()
          LIMIT 1'
@@ -275,7 +437,7 @@ function fms_current_user(): ?array {
 function fms_require_user(): array {
     $user = fms_current_user();
     if ($user === null) {
-        fms_fail('No autenticado', 401);
+        fms_fail('Please sign in again.', 401, 'unauthenticated');
     }
     return $user;
 }

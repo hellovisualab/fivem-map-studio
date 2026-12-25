@@ -20,7 +20,7 @@ if ($method === 'GET') {
     $k = trim((string) ($_GET['k'] ?? ''));
     if ($k !== '') {
         if (mb_strlen($k) > 120) {
-            fms_fail('Clave demasiado larga');
+            fms_fail('Key too long');
         }
         $stmt = $pdo->prepare('SELECT v FROM user_data WHERE user_id = ? AND k = ? LIMIT 1');
         $stmt->execute([$userId, $k]);
@@ -44,15 +44,15 @@ if ($method === 'PUT' || $method === 'POST') {
     $body = fms_body();
     $k = trim((string) ($body['k'] ?? ''));
     if ($k === '' || mb_strlen($k) > 120) {
-        fms_fail('Clave requerida (max 120)');
+        fms_fail('Key required (max 120)');
     }
     if (!array_key_exists('v', $body)) {
-        fms_fail('Falta el valor v');
+        fms_fail('Missing value v');
     }
     $v = $body['v'];
     $vJson = is_string($v) ? $v : json_encode($v);
     if ($vJson === false || strlen($vJson) > 16777215) {
-        fms_fail('Valor demasiado grande');
+        fms_fail('Value too large');
     }
 
     $stmt = $pdo->prepare(
@@ -67,11 +67,11 @@ if ($method === 'PUT' || $method === 'POST') {
 if ($method === 'DELETE') {
     $k = trim((string) ($_GET['k'] ?? ''));
     if ($k === '') {
-        fms_fail('Clave requerida');
+        fms_fail('Key required');
     }
     $stmt = $pdo->prepare('DELETE FROM user_data WHERE user_id = ? AND k = ?');
     $stmt->execute([$userId, $k]);
     fms_ok(['deleted' => $stmt->rowCount() > 0]);
 }
 
-fms_fail('Metodo no permitido', 405);
+fms_fail('Method not allowed', 405);

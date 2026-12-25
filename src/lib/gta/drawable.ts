@@ -84,6 +84,8 @@ export interface TextureDef {
   levels: number
   /** Every mip level, largest first, as in a .dds file body. */
   data: Uint8Array
+  /** Raw header values of a texture read from a .ytd; they win over the ones derived from `format`. */
+  raw?: { formatCode: number; stride: number; usage: number }
 }
 
 /** Texture parameter (`string` texture name or `null`), vector, or vector array. */
@@ -217,6 +219,7 @@ export class TextureBlock extends Block {
   format: TextureFormatName
   levels: number
   stride: number
+  private readonly raw: TextureDef['raw']
   private readonly nameBlock: StringBlock
   private readonly data: GraphicsDataBlock
   constructor(def: TextureDef) {
@@ -227,7 +230,8 @@ export class TextureBlock extends Block {
     this.height = def.height
     this.format = def.format
     this.levels = def.levels
-    this.stride = textureStride(def.format, def.width, def.height)
+    this.raw = def.raw
+    this.stride = def.raw?.stride ?? textureStride(def.format, def.width, def.height)
     this.nameBlock = new StringBlock(def.name)
     this.data = new GraphicsDataBlock(def.data)
   }
@@ -243,7 +247,7 @@ export class TextureBlock extends Block {
     w.u16(1) // Unknown_30h
     w.u16(0) // Unknown_32h
     w.zeros(12) // 0x34..0x3F
-    w.u32(0) // UsageData
+    w.u32(this.raw?.usage ?? 0) // UsageData
     w.u32(0) // Unknown_44h
     w.u32(0) // ExtraFlags
     w.u32(0) // Unknown_4Ch
@@ -252,7 +256,7 @@ export class TextureBlock extends Block {
     w.u16(this.height)
     w.u16(1) // depth
     w.u16(this.stride)
-    w.u32(TEXTURE_FORMAT_CODES[this.format])
+    w.u32(this.raw?.formatCode ?? TEXTURE_FORMAT_CODES[this.format])
     w.u8(0)
     w.u8(this.levels)
     w.u16(0)

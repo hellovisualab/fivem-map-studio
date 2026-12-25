@@ -5,8 +5,11 @@ export interface Credentials {
   password: string
 }
 
+/** Where the data lives: the bundled PHP API, Supabase or this browser. */
+export type DataMode = 'api' | 'supabase' | 'local'
+
 export interface DataService {
-  readonly mode: 'supabase' | 'local'
+  readonly mode: DataMode
 
   getCurrentUser(): Promise<UserProfile | null>
   onAuthChange(cb: (user: UserProfile | null) => void): () => void
@@ -14,6 +17,8 @@ export interface DataService {
   signUp(creds: Credentials & { displayName: string }): Promise<UserProfile>
   signOut(): Promise<void>
   updateProfile(userId: string, patch: Partial<UserProfile>): Promise<UserProfile>
+  /** Counts one export toward the daily quota (`user` already carries today's count). */
+  recordExport(user: UserProfile): Promise<UserProfile>
 
   listProjects(ownerId: string): Promise<ProjectSummary[]>
   getProject(id: string): Promise<Project | null>

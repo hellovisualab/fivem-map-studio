@@ -40,7 +40,7 @@ interface EditorState {
   pointEditId: string | null
   /** Index of the selected vertex while editing points. */
   activeVertex: number | null
-  thumbnailProvider: (() => Promise<string | undefined>) | null
+  thumbnailProvider: ((doc: MapDocument) => Promise<string | undefined>) | null
 
   loadProject: (project: Project) => void
   unload: () => void
@@ -53,7 +53,7 @@ interface EditorState {
   /** Opens the side panel on `tab`, or closes it when that tab is already showing. */
   toggleSide: (tab: SideTab) => void
   setSideTab: (tab: SideTab) => void
-  setThumbnailProvider: (fn: (() => Promise<string | undefined>) | null) => void
+  setThumbnailProvider: (fn: ((doc: MapDocument) => Promise<string | undefined>) | null) => void
   setSnap: (on: boolean) => void
   setPointEdit: (id: string | null) => void
   setActiveVertex: (i: number | null) => void
@@ -115,6 +115,38 @@ export const useEditor = create<EditorState>((set, get) => {
   const debouncedSave = debounce(() => {
     void get().save()
   }, 900)
+
+  // Saves run one after another, so an older version never lands on top of a newer one.
+  let saveQueue: Promise<void> = Promise.resolve()
+
+  const saveNow = async () => {
+    const { project, doc, thumbnailProvider } = get()
+    if (!project || !doc) return
+    debouncedSave.cancel()
+    set({ saveState: 'saving' })
+    let thumbnail = project.thumbnail
+    try {
+      thumbnail = (await thumbnailProvider?.(doc)) ?? thumbnail
+    } catch {
+      /* thumbnail is best-effort */
+    }
+    // Re-read after the async thumbnail so we persist the freshest state. When the editor
+    // was closed meanwhile, the state captured above still has to reach the storage.
+    const isOpen = () => get().project?.id === project.id
+    const latest = isOpen() ? { project: get().project!, doc: get().doc! } : { project, doc }
+    const updated: Project = { ...latest.project, document: latest.doc, updatedAt: new Date().toISOString(), thumbnail }
+    try {
+      await getData().saveProject(updated)
+      if (!isOpen()) return
+      const after = get()
+      const stillCurrent = after.doc === updated.document && after.project?.name === updated.name
+      set({ project: { ...updated, name: after.project!.name }, saveState: stillCurrent ? 'saved' : 'unsaved', lastSavedAt: updated.updatedAt })
+      if (!stillCurrent) get().scheduleSave()
+    } catch (e) {
+      console.error(e)
+      if (isOpen()) set({ saveState: 'error' })
+    }
+  }
 
   return {
     project: null,
@@ -402,36 +434,9 @@ export const useEditor = create<EditorState>((set, get) => {
       debouncedSave()
     },
 
-    save: async () => {
-      const { project, doc, thumbnailProvider } = get()
-      if (!project || !doc) return
-      debouncedSave.cancel()
-      set({ saveState: 'saving' })
-      let thumbnail = project.thumbnail
-      try {
-        thumbnail = (await thumbnailProvider?.()) ?? thumbnail
-      } catch {
-        /* thumbnail is best-effort */
-      }
-      // Re-read after the async thumbnail so we persist the freshest state.
-      const latest = get()
-      if (!latest.project || !latest.doc || latest.project.id !== project.id) return
-      const updated: Project = {
-        ...latest.project,
-        document: latest.doc,
-        updatedAt: new Date().toISOString(),
-        thumbnail,
-      }
-      try {
-        await getData().saveProject(updated)
-        const after = get()
-        const stillCurrent = after.doc === updated.document && after.project?.name === updated.name
-        set({ project: updated, saveState: stillCurrent ? 'saved' : 'unsaved', lastSavedAt: updated.updatedAt })
-        if (!stillCurrent) get().scheduleSave()
-      } catch (e) {
-        console.error(e)
-        set({ saveState: 'error' })
-      }
+    save: () => {
+      saveQueue = saveQueue.then(saveNow)
+      return saveQueue
     },
   }
 })

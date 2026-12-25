@@ -197,20 +197,34 @@ export interface WorldBounds {
   maxY: number
 }
 
-/** CSS animations applied to the exported NUI overlay (not the native radar). */
+/** Animated effects of the exported NUI overlay (painted by lib/overlayRuntime.js). */
 export type OverlayFxId =
-  | 'pulse'
   | 'glow'
+  | 'comet'
+  | 'plasma'
+  | 'electric'
   | 'breathe'
-  | 'scanlines'
-  | 'radar'
-  | 'flicker'
-  | 'heartbeat'
-  | 'shimmer'
-  | 'ripple'
+  | 'pulse'
   | 'hue'
-  | 'glitch'
+  | 'police'
+  | 'radar'
+  | 'ripple'
+  | 'tactical'
+  | 'heartbeat'
+  | 'hologram'
+  | 'matrix'
+  | 'fire'
+  | 'smoke'
+  | 'rain'
+  | 'snow'
+  | 'frost'
+  | 'shimmer'
   | 'vignette'
+  | 'scanlines'
+  | 'nightvision'
+  | 'vhs'
+  | 'flicker'
+  | 'glitch'
 
 /** Maps the overlay effects play on in game. */
 export interface OverlayFxTargets {
@@ -230,8 +244,12 @@ export interface OverlayFx {
   intensity: number
   /** 0.25–3 playback rate. 1 = default tempo. */
   speed: number
-  /** Accent used by glow, radar, shimmer and ripple. */
+  /** Main accent. */
   color: string
+  /** Second accent (light trails, plasma). Omitted on older projects. */
+  color2?: string
+  /** Strength of single effects, 0–1.5 on top of `intensity`. Missing = 1. */
+  amounts?: Partial<Record<OverlayFxId, number>>
 }
 
 export interface MapDocument {
