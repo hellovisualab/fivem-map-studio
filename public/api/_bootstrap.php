@@ -27,9 +27,10 @@ set_exception_handler(static function (Throwable $e): void {
         : ['ok' => false, 'error' => 'Server error. Please try again.', 'code' => 'server_error']);
 });
 
-// Base path de la app (subpath /fivem-map-studio). Cookie con Path correcto.
+// Folder the app is served from ('' at the root of a domain): the parent of api/.
 if (!defined('FMS_BASE_PATH')) {
-    define('FMS_BASE_PATH', '/fivem-map-studio');
+    $script = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+    define('FMS_BASE_PATH', rtrim((string) (fms_env('FMS_BASE_PATH') ?? dirname($script, 2)), '/.'));
 }
 
 /** Version del esquema; subirla cuando fms_migrate() cambie. */

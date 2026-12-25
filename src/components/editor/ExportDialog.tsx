@@ -25,6 +25,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [resourceName, setResourceName] = useState('')
   const [includeTextures, setIncludeTextures] = useState(true)
   const [splitTiles, setSplitTiles] = useState(true)
+  const [ytdTiles, setYtdTiles] = useState(true)
   const [includeHtml, setIncludeHtml] = useState(true)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ pct: number; label: string } | null>(null)
@@ -45,6 +46,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const surfaces = FX_SURFACES.filter((s) => overlayFx.targets?.[s.id] !== false).map((s) => s.label.toLowerCase())
   const hasFx = overlayFx.ids.length > 0 && surfaces.length > 0
   const withOverlay = includeHtml && hasFx
+  const withYtd = includeTextures && splitTiles && ytdTiles
   const locked = remaining !== null && remaining <= 0
 
   const run = async () => {
@@ -59,6 +61,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           resourceName,
           includeTextures,
           splitTiles,
+          ytdTiles,
           includeHtml: withOverlay,
           tileColumns: 2,
           tileRows: 3,
@@ -130,8 +133,9 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
           <div className="space-y-2">
             <span className="label">Contents</span>
             {[
-              { k: 'textures', label: 'Minimap textures (stream/)', desc: 'Full PNG render of your map', v: includeTextures, set: setIncludeTextures },
-              { k: 'tiles', label: 'Split into 2×3 tiles', desc: 'minimap_sea_R_C.png (vanilla layout), one per minimap_sea_R_C.ytd', v: splitTiles && includeTextures, set: setSplitTiles, disabled: !includeTextures },
+              { k: 'textures', label: 'Minimap textures (textures/)', desc: 'Full PNG render of your map', v: includeTextures, set: setIncludeTextures },
+              { k: 'tiles', label: 'Split into 2×3 tiles', desc: 'minimap_sea_R_C.png, the vanilla layout', v: splitTiles && includeTextures, set: setSplitTiles, disabled: !includeTextures },
+              { k: 'ytd', label: 'Game-ready .ytd files (stream/)', desc: 'One minimap_sea_R_C.ytd per tile, streamed as is · no OpenIV needed', v: withYtd, set: setYtdTiles, disabled: !includeTextures || !splitTiles },
               {
                 k: 'html',
                 label: 'Animated radar overlay (html/)',
@@ -160,7 +164,7 @@ export function ExportDialog({ open, onClose }: { open: boolean; onClose: () => 
               {`├─ fxmanifest.lua
 ├─ client.lua · server.lua
 ├─ config/ config.lua · zones.json · markers.json · labels.json · positions.json
-${includeTextures ? `├─ stream/ minimap_full.png${splitTiles ? ' · minimap_sea_0_0…2_1.png' : ''}${doc.cayoPerico ? ' · cayo_perico.png' : ''}\n` : ''}${withOverlay ? '└─ html/ index.html · overlay.js · script.js · style.css' : '└─ README.md'}`}
+${withYtd ? '├─ stream/ minimap_sea_0_0…2_1.ytd\n' : ''}${includeTextures ? `├─ textures/ minimap_full.png${splitTiles ? ' · minimap_sea_0_0…2_1.png' : ''}${doc.cayoPerico ? ' · cayo_perico.png' : ''}\n` : ''}${withOverlay ? '└─ html/ index.html · overlay.js · script.js · style.css' : '└─ README.md'}`}
             </pre>
           </div>
         </div>
@@ -184,7 +188,7 @@ ${includeTextures ? `├─ stream/ minimap_full.png${splitTiles ? ' · minimap_
               <li>fxmanifest.lua + client/server Lua</li>
               <li>Zones &amp; blips in GTA coordinates</li>
               <li>JSON positions for other tools</li>
-              <li>PNG tiles ready to pack into minimap_sea_*.ytd</li>
+              <li>{withYtd ? 'Minimap tiles as streamed minimap_sea_*.ytd' : 'PNG tiles to pack into minimap_sea_*.ytd'}</li>
               {withOverlay && <li>Radar overlay effects ({overlayFx.ids.length})</li>}
               {doc.cayoPerico && (
                 <li className="text-brand-300">

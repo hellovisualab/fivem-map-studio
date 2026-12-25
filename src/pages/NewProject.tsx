@@ -11,6 +11,7 @@ import { hasMapsManifest, presetStyle, resolvePresetSource, type PresetSource } 
 import { CAYO_PERICO, cayoPreview } from '@/lib/cayo'
 import { createDocument } from '@/lib/elements'
 import { importMinimapFiles, type ImportResult } from '@/lib/importer'
+import { readProjectFile, type ProjectFile } from '@/lib/projectFile'
 import { getData } from '@/lib/data'
 import { useAuth } from '@/store/useAuth'
 import { cn, uid } from '@/lib/utils'
@@ -91,11 +92,30 @@ export function NewProject({ importMode = false }: { importMode?: boolean }) {
     }
   }, [])
 
+  /** Opens a project exported earlier (the resource ZIP or its project.json). */
+  const restore = useCallback(
+    async (file: ProjectFile) => {
+      if (!user) return
+      const now = new Date().toISOString()
+      const project: Project = { id: uid(12), ownerId: user.id, name: file.name, createdAt: now, updatedAt: now, document: file.document }
+      const data = getData()
+      await data.createProject(project)
+      await data
+        .addHistory({ id: uid(), projectId: project.id, projectName: project.name, action: 'imported', at: now, detail: 'From an exported resource', ownerId: user.id } as HistoryEntry)
+        .catch(() => {})
+      toast.success('Project restored', `${file.name} · ${file.document.elements.length} elements`)
+      navigate(`/editor/${project.id}`)
+    },
+    [navigate, user],
+  )
+
   const handleFiles = useCallback(async (list: FileList | File[]) => {
     const files = Array.from(list)
     if (!files.length) return
     setImporting(true)
     try {
+      const exported = await readProjectFile(files)
+      if (exported) return await restore(exported)
       const res = await importMinimapFiles(files)
       setCustom(res)
       setPreset('custom')
@@ -106,7 +126,7 @@ export function NewProject({ importMode = false }: { importMode?: boolean }) {
     } finally {
       setImporting(false)
     }
-  }, [])
+  }, [restore])
 
   const previewSrc = preset === 'custom' ? custom?.src : sources[preset]?.preview
   const selectedSource = preset === 'custom' ? null : sources[preset]
@@ -114,7 +134,7 @@ export function NewProject({ importMode = false }: { importMode?: boolean }) {
   const create = async () => {
     if (!user) return
     if (preset === 'custom' && !custom) {
-      toast.error('Upload a minimap first', 'Drop PNG / JPG / WebP / DDS frames, tiles or a ZIP.')
+      toast.error('Upload a minimap first', 'Drop PNG / JPG / WebP / DDS / YTD files, tiles or a ZIP.')
       return
     }
     setCreating(true)
@@ -303,7 +323,7 @@ export function NewProject({ importMode = false }: { importMode?: boolean }) {
                     ref={fileRef}
                     type="file"
                     multiple
-                    accept=".png,.jpg,.jpeg,.webp,.dds,.zip,.ytd"
+                    accept=".png,.jpg,.jpeg,.webp,.dds,.zip,.ytd,.json"
                     className="hidden"
                     onChange={(e) => e.target.files && void handleFiles(e.target.files)}
                   />
@@ -315,10 +335,11 @@ export function NewProject({ importMode = false }: { importMode?: boolean }) {
                     </div>
                   )}
                   <p className="mt-3 font-semibold">Drop your minimap files here</p>
-                  <p className="text-ink-400 mt-1 text-xs">PNG · JPG · WebP · DDS frames · split tiles · ZIP folders · or click to browse</p>
+                  <p className="text-ink-400 mt-1 text-xs">PNG · JPG · WebP · DDS · YTD · split tiles · ZIP folders · or click to browse</p>
                   <p className="text-ink-500 mt-3 text-[11px]">
                     Name your tiles <code className="bg-ink-800 text-ink-300 rounded px-1 py-0.5">minimap_sea_0_0</code> …{' '}
-                    <code className="bg-ink-800 text-ink-300 rounded px-1 py-0.5">minimap_sea_2_1</code> and they will land on the right spot.
+                    <code className="bg-ink-800 text-ink-300 rounded px-1 py-0.5">minimap_sea_2_1</code> and they will land on the right spot. Drop a resource ZIP exported here to keep
+                    editing its project.
                   </p>
                 </div>
                 <AnimatePresence>

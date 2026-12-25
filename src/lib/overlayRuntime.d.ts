@@ -4,6 +4,10 @@ export interface RadarFx {
   intensity: number
   speed: number
   color: string
+  /** Second accent (comets, plasma). */
+  color2?: string
+  /** Strength of single effects, 0–1.5 on top of `intensity` (default 1). */
+  amounts?: Readonly<Record<string, number>>
 }
 
 export interface RadarRect {

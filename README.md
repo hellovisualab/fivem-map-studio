@@ -24,18 +24,30 @@ A visual minimap editor for FiveM (GTA V) servers. Design custom minimaps in the
   - Outer glow / aura around the island silhouette, with color, size, density and opacity
   - Sea removal by color key for opaque textures, and transparent background for alpha exports
   - Per-element effects: blend mode, drop shadow / glow, and **clip to map shape** (flags, textures and zones masked to the island)
-- **Radar overlay effects** – neon glow, radar sweep, sonar ping, scanlines, pulse, heartbeat (ECG), breathe, glass shine, vignette, hue cycle, flicker and glitch on the minimap, the expanded radar and the full-screen pause-menu blip map, previewed on in-game mock-ups of each and exported as a NUI page that follows whichever map is on screen
+- **Radar overlay effects** – 26 animated effects in four groups (*light*: neon glow, light trails, plasma, electric arcs, breathe, pulse, rgb flow, police lights · *radar*: radar sweep, sonar ping, tactical hud, heartbeat, hologram, digital rain · *weather*: fire, smoke, rain on glass, snowfall, frost · *screen*: glass shine, vignette, crt screen, night vision, vhs camcorder, signal loss, glitch), each with its own strength, plus 12 one-tap scenes that combine them. They play on the minimap, the expanded radar and the full-screen pause-menu blip map, previewed on in-game mock-ups of each and exported as a NUI page that follows whichever map is on screen
 - **Elements**
   - Text: content, size, 20 fonts (Bebas Neue, Anton, Bangers, Permanent Marker, Great Vibes, Cinzel…), style, letter spacing, uppercase, color, outline, shadow, rotation, quick styles
   - Zones: gang / police / safe / custom with color, transparency, border, name, description
   - Images: PNG / JPG / WebP with scale, rotate, move
   - Lines: width, dashed, arrow head
   - Markers: police, hospital, bank, shop, garage, custom icon → mapped to FiveM blip sprites
-- **Export FiveM Resource** – generates `fxmanifest.lua`, `client.lua`, `server.lua`, `config/` (Lua + JSON positions in world coordinates), `stream/` (full texture + 2×3 `minimap_sea_R_C.png` tiles named like the vanilla textures) and an optional `html/` NUI page that animates the chosen effects over the in-game minimap, expanded radar and pause-menu map, zipped for download
-- **Import** – PNG / JPG / WebP / DDS (DXT1/3/5 decoded in-browser) frames, split tiles (`*_X_Y.*` auto-stitched) and ZIP archives
+- **Export FiveM Resource** – generates `fxmanifest.lua`, `client.lua`, `server.lua`, `config/` (Lua + JSON positions in world coordinates), `stream/` (the 2×3 map tiles as native `minimap_sea_R_C.ytd` files, ready for the game), `textures/` (the same map as PNG) and an optional `html/` NUI page that animates the chosen effects over the in-game minimap, expanded radar and pause-menu map, zipped for download
+- **Import** – PNG / JPG / WebP / DDS (DXT1/3/5 decoded in-browser) and `.ytd` files, split tiles (`*_X_Y.*` auto-stitched) and ZIP archives; dropping an exported resource ZIP on the import page restores its whole project, images included
 - **Autosave** on every change (debounced), `Ctrl+S` manual save, `beforeunload` guard
 - **Plans** – Free (1 export / day) and Supporter (unlimited); limits enforced in the export dialog
 - **Responsive** – desktop side panels, tablet toggles, mobile horizontal toolbar with bottom sheets
+
+## YTD Optimizer
+
+`/tools/ytd` opens `.ytd` dictionaries (and PNG / JPG / WebP / DDS files or ZIPs), shows every texture with its size and
+format, and exports smaller `.ytd` files. Textures with mipmaps shrink by dropping the largest levels, without
+recompressing; uncompressed or oversized ones are encoded to DXT1 / DXT5. Each texture can have its own limit.
+
+## Handling Editor
+
+`/tools/handling` starts from a preset or from your own `handling.meta` (any number of vehicles). Only the values you
+change are rewritten: the other vehicles, `SubHandlingData` and extra fields of your file stay as they were. The exported
+resource can include `/tryhandling`, which applies the values to the vehicle you are sitting in without a restart.
 
 ## Prop Creator (FiveM props)
 
@@ -91,18 +103,22 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:5173>. Without Supabase credentials the app runs in **local mode**: accounts, projects and images are stored in the browser (IndexedDB), so everything works offline out of the box.
+Open <http://localhost:5173>. The app picks where to store accounts and projects when it starts: the PHP API if it answers, then Supabase if it is configured, and otherwise **local mode**, where everything stays in the browser (IndexedDB) and works offline out of the box. `VITE_DATA_MODE` forces one of them, and the status bar shows which is in use.
+
+### Hosting with the PHP API (Apache + MariaDB / MySQL)
+
+1. `npm run build` and upload the contents of `dist/` to the `fivem-map-studio/` folder of your site. For another folder or a domain of its own, build with `VITE_BASE_PATH=/folder/` (or `/`).
+2. Give the API its database through the environment variables read in [`public/api/_bootstrap.php`](public/api/_bootstrap.php). Tables are created and upgraded on the first request.
+3. Uploaded images go to a folder next to `dist/`, outside what a new build overwrites; `FMS_UPLOADS_DIR` changes it. PHP must be able to write there.
 
 ### Connecting Supabase
 
 1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql) in the SQL editor.
 2. Create a **public** storage bucket named `assets`.
 3. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-4. Restart `npm run dev`. The status bar will show "Supabase" instead of "Local storage".
+4. Restart `npm run dev`. The status bar will show "Supabase".
 
 Auth uses Supabase email/password; enable it in *Authentication → Providers*. Disable "Confirm email" while developing if you want instant sign-in.
-
-<!-- Auth, proyectos y datos de usuario usan la API PHP + MariaDB del VPS (public/api/*.php) -->
 
 ## Scripts
 
@@ -125,9 +141,9 @@ src/
 │  └─ ui/          Button, Modal, Toast, Logo
 ├─ hooks/          useShortcuts
 ├─ lib/
-│  ├─ gta/         Native GTA V writers: RSC7 resources, .ydr drawables, bounds (.ybn data), .ytyp, DXT
+│  ├─ gta/         Native GTA V writers: RSC7 resources, .ydr drawables, bounds (.ybn data), .ytyp, .ytd, DXT
 │  ├─ modeler/     Modeler document, mesh editing operations, primitives, modifiers, three.js conversion
-│  ├─ data/        DataService interface + Supabase and IndexedDB implementations
+│  ├─ data/        DataService interface + PHP API, Supabase and IndexedDB implementations
 │  ├─ basemaps.ts  Procedural base-map presets (rendered in-browser, no external assets)
 │  ├─ exporter.ts  FiveM resource ZIP generator
 │  ├─ importer.ts  PNG / tiles / ZIP import & stitching
@@ -148,16 +164,18 @@ src/
 ├─ config/
 │  ├─ config.lua         Config.Zones / Config.Markers / Config.Labels (vector2/vector3)
 │  ├─ zones.json · markers.json · labels.json · positions.json
-│  └─ project.json       re-importable studio project
+│  └─ project.json       re-importable studio project (its images in images/)
 ├─ stream/
+│  └─ minimap_sea_0_0.ytd … minimap_sea_2_1.ytd
+├─ textures/
 │  ├─ minimap_full.png
 │  ├─ minimap_sea_0_0.png … minimap_sea_2_1.png
 │  ├─ cayo_perico.png    only when the project includes Cayo Perico
-│  └─ README.txt         how to pack each PNG into its minimap_sea_R_C.ytd with OpenIV
+│  └─ README.txt
 └─ html/                 optional map overlay: index.html · overlay.js · script.js · style.css
 ```
 
-Browsers cannot write `.ytd` texture dictionaries, so the exporter ships ready-to-pack PNG tiles plus instructions.
+The `.ytd` files are written in the browser (`src/lib/gta/ytd.ts`) with DXT1 or DXT5 textures and mipmaps, up to 2048 px per tile. Turn *Game-ready .ytd files* off to pack the PNG tiles yourself.
 
 Pixel ↔ world conversion uses the vanilla minimap grid from `minimap.ymt`: six 4500-unit tiles starting at X −4140 / Y 8400, i.e. X −4140…4860 and Y −5100…8400 (editable per project under *World bounds*). Projects saved with the old approximate bounds are migrated automatically when opened.
 
@@ -169,11 +187,11 @@ The effects are painted by one plain-JS runtime (`src/lib/overlayRuntime.js`) th
 - **Expanded radar** – the bigger radar shown while `IsBigmapActive` (Z in GTA Online; size as used by [Boost-DynamicHud](https://github.com/boostless/Boost-DynamicHud)).
 - **Pause map** – the full-screen blip map on the pause menu's MAP tab. Where the game reports the map page's context (`MAP_CanZoom`) the effects hide on the other tabs; otherwise they stay while the pause menu is open.
 
-Every 150 ms `client.lua` works out which map is on screen, computes its rectangle from the screen resolution and safe zone (on screens wider than 16:9 the HUD stays in a centred 16:9 area) and sends it to the NUI page, which draws the effects on a canvas right over that map at 30 fps. The overlay hides with a hidden HUD or radar, player switches and screen fades, and can be toggled per player with `/minimapoverlay`. Everything is configurable in `Config.Overlay` (maps, effects, intensity, speed, color, and an `Adjust` offset for servers that move the radar). The NUI page draws on top of the game's maps; it cannot recolour the map pixels themselves.
+Every 150 ms `client.lua` works out which map is on screen, computes its rectangle from the screen resolution and safe zone (on screens wider than 16:9 the HUD stays in a centred 16:9 area) and sends it to the NUI page, which draws the effects on a canvas right over that map at 30 fps (`Config.Overlay.FPS`), lowering its resolution when a PC can't keep up. The overlay hides with a hidden HUD or radar, player switches and screen fades, and can be toggled per player with `/minimapoverlay`. Everything is configurable in `Config.Overlay` (maps, effects, intensity, strength per effect, speed, both colors, and an `Adjust` offset for servers that move the radar). The NUI page draws on top of the game's maps; it cannot recolour the map pixels themselves.
 
 ### Cayo Perico
 
-The island lies outside the `minimap_sea` grid, so the game shows it with its own island map. When a project includes Cayo Perico the export adds `Config.CayoPerico` and a client thread that, within 2000 m of the island, calls `SET_ISLAND_ENABLED("HeistIsland")` and `SET_USE_ISLAND_MAP` (the same switch GTA Online uses). The `minimap_sea` tiles contain only Los Santos; your island design goes to `stream/cayo_perico.png`, and island zones / markers become blips tagged `region = "cayo_perico"`. The server needs `sv_enforceGameBuild 2189` (or newer) in `server.cfg`.
+The island lies outside the `minimap_sea` grid, so the game shows it with its own island map. When a project includes Cayo Perico the export adds `Config.CayoPerico` and a client thread that, within 2000 m of the island, calls `SET_ISLAND_ENABLED("HeistIsland")` and `SET_USE_ISLAND_MAP` (the same switch GTA Online uses). The `minimap_sea` tiles contain only Los Santos; your island design goes to `textures/cayo_perico.png`, and island zones / markers become blips tagged `region = "cayo_perico"`. The server needs `sv_enforceGameBuild 2189` (or newer) in `server.cfg`.
 
 ## Notes
 
